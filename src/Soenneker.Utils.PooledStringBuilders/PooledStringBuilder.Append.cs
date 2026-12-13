@@ -165,95 +165,47 @@ public ref partial struct PooledStringBuilder
     /// </summary>
     /// <param name="value">The value to append.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Append(int value)
-    {
-        Span<char> buf = GetIntegerBuffer((long)value, 11);
-        value.TryFormat(buf.Slice(_pos), out int written, provider: CultureInfo.InvariantCulture);
-        _pos += written;
-    }
+    public void Append(int value) => AppendInteger(value, (uint)value, 11);
 
     /// <summary>
     /// Appends the string representation of a 32-bit unsigned integer using invariant culture.
     /// </summary>
     /// <param name="value">The value to append.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Append(uint value)
-    {
-        Span<char> buf = GetIntegerBuffer((ulong)value, 10);
-        value.TryFormat(buf.Slice(_pos), out int written, provider: CultureInfo.InvariantCulture);
-        _pos += written;
-    }
+    public void Append(uint value) => AppendInteger(value, value, 10);
 
     /// <summary>
     /// Appends the string representation of a 64-bit signed integer using invariant culture.
     /// </summary>
     /// <param name="value">The value to append.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Append(long value)
-    {
-        Span<char> buf = GetIntegerBuffer(value, 20);
-        value.TryFormat(buf.Slice(_pos), out int written, provider: CultureInfo.InvariantCulture);
-        _pos += written;
-    }
+    public void Append(long value) => AppendInteger(value, (ulong)value, 20);
 
     /// <summary>
     /// Appends the string representation of a 64-bit unsigned integer using invariant culture.
     /// </summary>
     /// <param name="value">The value to append.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Append(ulong value)
-    {
-        Span<char> buf = GetIntegerBuffer(value, 20);
-        value.TryFormat(buf.Slice(_pos), out int written, provider: CultureInfo.InvariantCulture);
-        _pos += written;
-    }
+    public void Append(ulong value) => AppendInteger(value, value, 20);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Span<char> GetIntegerBuffer(long value, int maxChars)
+    private void AppendInteger<T>(T value, ulong unsignedValue, int maxChars) where T : struct, ISpanFormattable
     {
-        Span<char> buf = _chars;
-        int available = buf.Length - _pos;
-        if (available < maxChars)
+        // Negative inputs convert to large unsigned values and use invariant formatting.
+        if (unsignedValue < 10)
         {
-            bool negative = value < 0;
-            ulong magnitude = negative ? unchecked(0UL - (ulong)value) : (ulong)value;
-            if (!FitsInteger(magnitude, available - (negative ? 1 : 0)))
-            {
-                Grow(checked(_pos + maxChars));
-                buf = _chars;
-            }
+            Append((char)('0' + (int)unsignedValue));
+            return;
         }
 
-        return buf;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Span<char> GetIntegerBuffer(ulong value, int maxChars)
-    {
-        Span<char> buf = _chars;
-        int available = buf.Length - _pos;
-        if (available < maxChars && !FitsInteger(value, available))
+        if (!value.TryFormat(_chars.Slice(_pos), out int written, default, CultureInfo.InvariantCulture))
         {
             Grow(checked(_pos + maxChars));
-            buf = _chars;
+            value.TryFormat(_chars.Slice(_pos), out written, default, CultureInfo.InvariantCulture);
         }
 
-        return buf;
+        _pos += written;
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool FitsInteger(ulong magnitude, int digits) =>
-        digits > 0 && magnitude < PowersOfTen[digits];
-
-    // Embedded read-only data: checking a short destination does not allocate or format twice.
-    private static ReadOnlySpan<ulong> PowersOfTen =>
-    [
-        1UL, 10UL, 100UL, 1000UL, 10000UL, 100000UL, 1000000UL, 10000000UL,
-        100000000UL, 1000000000UL, 10000000000UL, 100000000000UL,
-        1000000000000UL, 10000000000000UL, 100000000000000UL,
-        1000000000000000UL, 10000000000000000UL, 100000000000000000UL,
-        1000000000000000000UL, 10000000000000000000UL
-    ];
 
     /// <summary>
     /// Appends the string representation of a span-formattable value.
@@ -283,36 +235,32 @@ public ref partial struct PooledStringBuilder
     private void AppendFormattedSlow<T>(T value, scoped ReadOnlySpan<char> format, IFormatProvider? provider)
         where T : ISpanFormattable
     {
-        if (!format.IsEmpty && format.Overlaps(_chars))
+        // Keep the original storage alive for aliased formats. Copy the prefix only once, on success.
+        int capacity = _chars.Length;
+        long required = _buffer is null ? (long)capacity + 1 : (long)capacity * 2;
+        while (true)
         {
-            // Growth returns the old array, so an aliased format must survive independently.
-            char[]? rented = null;
-            Span<char> copy = format.Length <= 256 ? stackalloc char[format.Length] : (rented = ArrayPool<char>.Shared.Rent(format.Length));
+            if (capacity >= Array.MaxLength)
+                throw new OutOfMemoryException();
+
+            char[] candidate = RentBuffer((int)Math.Min(required, Array.MaxLength), capacity, _buffer);
             try
             {
-                format.CopyTo(copy);
-                AppendFormattedSlow(value, copy.Slice(0, format.Length), provider);
+                if (value.TryFormat(candidate.AsSpan(_pos), out int written, format, provider))
+                {
+                    _chars.Slice(0, _pos).CopyTo(candidate);
+                    ReplaceBuffer(candidate);
+                    _pos += written;
+                    return;
+                }
+
+                capacity = candidate.Length;
+                required = (long)capacity * 2;
             }
             finally
             {
-                if (rented is not null)
-                    ArrayPool<char>.Shared.Return(rented);
-            }
-
-            return;
-        }
-
-        while (true)
-        {
-            Span<char> buf = _chars;
-            int required = _buffer is null ? checked(buf.Length + 1) : (int)Math.Min((long)buf.Length * 2, Array.MaxLength);
-            if (required <= buf.Length)
-                throw new OutOfMemoryException();
-            Grow(required);
-            if (value.TryFormat(_chars.Slice(_pos), out int written, format, provider))
-            {
-                _pos += written;
-                return;
+                if (!ReferenceEquals(candidate, _buffer))
+                    ArrayPool<char>.Shared.Return(candidate);
             }
         }
     }

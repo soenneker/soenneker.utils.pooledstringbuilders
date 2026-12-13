@@ -21,7 +21,17 @@ public sealed class PooledStringBuilderStorageTests
     }
 
     [Test]
-    public void Throwing_Formatter_Leaves_Existing_Contents_Usable_After_Growth()
+    public void Long_Format_In_Builder_Survives_Multiple_Growth_Attempts()
+    {
+        using var sb = new PooledStringBuilder(512);
+        string format = "D" + new string('0', 508) + "999";
+        sb.Append(format);
+        sb.Append(123, sb.AsSpan());
+        sb.ToString().Should().Be(format + new string('0', 996) + "123");
+    }
+
+    [Test]
+    public void Throwing_Formatter_Preserves_Original_Storage_And_Contents()
     {
         Span<char> storage = stackalloc char[8];
         using var sb = new PooledStringBuilder(storage);
@@ -37,6 +47,7 @@ public sealed class PooledStringBuilderStorageTests
         }
 
         threw.Should().BeTrue();
+        sb.Capacity.Should().Be(storage.Length);
         sb.ToString().Should().Be("prefix");
         sb.Append("suffix");
         sb.ToString().Should().Be("prefixsuffix");
