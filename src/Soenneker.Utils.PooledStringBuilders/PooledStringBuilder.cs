@@ -222,9 +222,16 @@ public ref partial struct PooledStringBuilder
             return;
         }
 
-        if (value.Overlaps(_chars))
+        if (index == _pos)
         {
-            InsertOverlapping(index, value);
+            value.CopyTo(_chars[_pos..]);
+            _pos += len;
+            return;
+        }
+
+        if (((ReadOnlySpan<char>)_chars).Overlaps(value, out int sourceIndex))
+        {
+            InsertOverlapping(index, value, sourceIndex);
             return;
         }
 

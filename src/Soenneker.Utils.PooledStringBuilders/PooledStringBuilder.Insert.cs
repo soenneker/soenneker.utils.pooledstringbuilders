@@ -21,17 +21,16 @@ public ref partial struct PooledStringBuilder
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void InsertOverlapping(int index, scoped ReadOnlySpan<char> value)
+    private void InsertOverlapping(int index, scoped ReadOnlySpan<char> value, int sourceIndex)
     {
-        InsertOverlappingCore(_chars, _pos, index, value);
+        InsertOverlappingCore(_chars, _pos, index, value, sourceIndex);
         _pos += value.Length;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void InsertOverlappingCore(Span<char> chars, int position, int index, ReadOnlySpan<char> value)
+    private static void InsertOverlappingCore(Span<char> chars, int position, int index, ReadOnlySpan<char> value, int sourceIndex)
     {
         // A source inside the written contents can be located again after the tail is shifted.
-        ((ReadOnlySpan<char>)chars).Overlaps(value, out int sourceIndex);
         if (sourceIndex >= 0 && sourceIndex <= position - value.Length)
         {
             int length = value.Length;
