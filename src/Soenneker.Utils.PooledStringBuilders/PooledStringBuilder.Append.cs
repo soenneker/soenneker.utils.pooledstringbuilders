@@ -191,7 +191,6 @@ public ref partial struct PooledStringBuilder
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AppendInteger<T>(T value, ulong unsignedValue, int maxChars) where T : struct, ISpanFormattable
     {
-        // Negative inputs convert to large unsigned values and use invariant formatting.
         if (unsignedValue < 100)
         {
             int number = (int)unsignedValue;
@@ -210,6 +209,18 @@ public ref partial struct PooledStringBuilder
             }
         }
 
+        if (value is int i && i < 0 && _chars.Length - _pos >= 11)
+        {
+            _pos += FormatNegative(_chars.Slice(_pos), unchecked((uint)-i));
+            return;
+        }
+
+        if (value is long l && l < 0 && _chars.Length - _pos >= 20)
+        {
+            _pos += FormatNegative(_chars.Slice(_pos), unchecked((ulong)-l));
+            return;
+        }
+
         if (!value.TryFormat(_chars.Slice(_pos), out int written, default, CultureInfo.InvariantCulture))
         {
             Grow(checked(_pos + maxChars));
@@ -217,6 +228,15 @@ public ref partial struct PooledStringBuilder
         }
 
         _pos += written;
+    }
+
+    // The caller reserves enough room for the sign and the largest possible magnitude.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int FormatNegative<T>(Span<char> destination, T magnitude) where T : struct, ISpanFormattable
+    {
+        destination[0] = '-';
+        magnitude.TryFormat(destination[1..], out int written, default, CultureInfo.InvariantCulture);
+        return written + 1;
     }
 
     /// <summary>
