@@ -192,10 +192,22 @@ public ref partial struct PooledStringBuilder
     private void AppendInteger<T>(T value, ulong unsignedValue, int maxChars) where T : struct, ISpanFormattable
     {
         // Negative inputs convert to large unsigned values and use invariant formatting.
-        if (unsignedValue < 10)
+        if (unsignedValue < 100)
         {
-            Append((char)('0' + (int)unsignedValue));
-            return;
+            int number = (int)unsignedValue;
+            if (number < 10)
+            {
+                Append((char)('0' + number));
+                return;
+            }
+
+            if (_chars.Length - _pos >= 2)
+            {
+                _chars[_pos] = (char)('0' + number / 10);
+                _chars[_pos + 1] = (char)('0' + number % 10);
+                _pos += 2;
+                return;
+            }
         }
 
         if (!value.TryFormat(_chars.Slice(_pos), out int written, default, CultureInfo.InvariantCulture))

@@ -295,4 +295,16 @@ public sealed class PooledStringBuilderStorageTests
 
         return result;
     }
+
+    [Test]
+    public void TwoDigitNumbersGrowAndUseInvariantDigits()
+    {
+        using var builder = new PooledStringBuilder(stackalloc char[1]);
+        builder.Append(10);
+        builder.Append(99u);
+        builder.Append(23L);
+        builder.Append(54UL);
+        builder.Append(-10);
+        builder.ToString().Should().Be("10992354-10");
+    }
 }
