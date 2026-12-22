@@ -202,22 +202,34 @@ public ref partial struct PooledStringBuilder
 
             if (_chars.Length - _pos >= 2)
             {
-                _chars[_pos] = (char)('0' + number / 10);
-                _chars[_pos + 1] = (char)('0' + number % 10);
+                WritePair(_chars, _pos, number);
                 _pos += 2;
                 return;
             }
         }
+        else if (unsignedValue < 10000 && _chars.Length - _pos >= 4)
+        {
+            _pos = WriteSmall(_chars, _pos, (int)unsignedValue);
+            return;
+        }
 
         if (value is int i && i < 0 && _chars.Length - _pos >= 11)
         {
-            _pos += FormatNegative(_chars.Slice(_pos), unchecked((uint)-i));
+            uint magnitude = unchecked((uint)-i);
+            if (magnitude < 10000)
+                AppendSmallNegative((int)magnitude);
+            else
+                _pos += FormatNegative(_chars.Slice(_pos), magnitude);
             return;
         }
 
         if (value is long l && l < 0 && _chars.Length - _pos >= 20)
         {
-            _pos += FormatNegative(_chars.Slice(_pos), unchecked((ulong)-l));
+            ulong magnitude = unchecked((ulong)-l);
+            if (magnitude < 10000)
+                AppendSmallNegative((int)magnitude);
+            else
+                _pos += FormatNegative(_chars.Slice(_pos), magnitude);
             return;
         }
 
@@ -228,6 +240,54 @@ public ref partial struct PooledStringBuilder
         }
 
         _pos += written;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int WriteSmall(Span<char> destination, int pos, int number)
+    {
+        if (number >= 100)
+        {
+            int high = number / 100;
+            if (high < 10)
+                destination[pos++] = (char)('0' + high);
+            else
+            {
+                WritePair(destination, pos, high);
+                pos += 2;
+            }
+
+            number -= high * 100;
+        }
+
+        WritePair(destination, pos, number);
+        return pos + 2;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WritePair(Span<char> destination, int position, int value)
+    {
+        const string pairs =
+            "0001020304050607080910111213141516171819" +
+            "2021222324252627282930313233343536373839" +
+            "4041424344454647484950515253545556575859" +
+            "6061626364656667686970717273747576777879" +
+            "8081828384858687888990919293949596979899";
+        pairs.AsSpan(value * 2, 2).CopyTo(destination.Slice(position, 2));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AppendSmallNegative(int magnitude)
+    {
+        int pos = _pos;
+        _chars[pos++] = '-';
+        if (magnitude < 10)
+        {
+            _chars[pos] = (char)('0' + magnitude);
+            _pos = pos + 1;
+            return;
+        }
+
+        _pos = WriteSmall(_chars, pos, magnitude);
     }
 
     // The caller reserves enough room for the sign and the largest possible magnitude.

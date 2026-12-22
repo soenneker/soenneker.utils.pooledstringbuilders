@@ -9,6 +9,46 @@ namespace Soenneker.Utils.PooledStringBuilders.Tests;
 public sealed class PooledStringBuilderStorageTests
 {
     [Test]
+    [Arguments(-1)]
+    [Arguments(-10)]
+    [Arguments(-100)]
+    [Arguments(-1000)]
+    [Arguments(-9999)]
+    [Arguments(-10000)]
+    public void Negative_Appends_Keep_The_Sign_And_Leading_Zeros_In_Pairs(int value)
+    {
+        Span<char> storage = stackalloc char[32];
+        using var sb = new PooledStringBuilder(storage);
+        sb.Append(value);
+        sb.Append((long)value);
+        string digits = value.ToString(CultureInfo.InvariantCulture);
+        sb.ToString().Should().Be(digits + digits);
+        sb.Capacity.Should().Be(storage.Length);
+    }
+
+    [Test]
+    [Arguments(99)]
+    [Arguments(100)]
+    [Arguments(101)]
+    [Arguments(999)]
+    [Arguments(1000)]
+    [Arguments(1001)]
+    [Arguments(9999)]
+    [Arguments(10000)]
+    public void Integer_Appends_Agree_At_Digit_Boundaries(int value)
+    {
+        Span<char> storage = stackalloc char[24];
+        using var sb = new PooledStringBuilder(storage);
+        sb.Append(value);
+        sb.Append((uint)value);
+        sb.Append((long)value);
+        sb.Append((ulong)value);
+        string digits = value.ToString(CultureInfo.InvariantCulture);
+        sb.ToString().Should().Be(digits + digits + digits + digits);
+        sb.Capacity.Should().Be(storage.Length);
+    }
+
+    [Test]
     public void Format_Aliased_To_Builder_Survives_Pool_Reuse_During_Growth()
     {
         using var sb = new PooledStringBuilder(16);
