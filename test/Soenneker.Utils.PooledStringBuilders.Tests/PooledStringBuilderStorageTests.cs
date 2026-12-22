@@ -9,6 +9,28 @@ namespace Soenneker.Utils.PooledStringBuilders.Tests;
 public sealed class PooledStringBuilderStorageTests
 {
     [Test]
+    public void Formatted_growth_keeps_prefix_and_uses_the_first_sufficient_bucket()
+    {
+        Span<char> storage = stackalloc char[4];
+        using var builder = new PooledStringBuilder(storage);
+        builder.Append("id:");
+        builder.Append(Guid.Empty, "X");
+        builder.ToString().Should().Be("id:" + Guid.Empty.ToString("X"));
+        builder.Capacity.Should().Be(128);
+
+        builder.Clear();
+        builder.Append("D300");
+        builder.Append(123, builder.AsSpan(), CultureInfo.InvariantCulture);
+        builder.ToString().Should().Be("D300" + 123.ToString("D300", CultureInfo.InvariantCulture));
+        builder.Capacity.Should().Be(512);
+
+        Span<char> small = stackalloc char[8];
+        using var timestamp = new PooledStringBuilder(small);
+        timestamp.Append(DateTimeOffset.UnixEpoch, "O", CultureInfo.InvariantCulture);
+        timestamp.ToString().Should().Be(DateTimeOffset.UnixEpoch.ToString("O", CultureInfo.InvariantCulture));
+    }
+
+    [Test]
     [Arguments(-1)]
     [Arguments(-10)]
     [Arguments(-100)]

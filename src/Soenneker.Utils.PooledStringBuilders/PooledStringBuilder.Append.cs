@@ -323,6 +323,58 @@ public ref partial struct PooledStringBuilder
         AppendFormattedSlow(value, format, provider);
     }
 
+    // Only used after TryFormat reports insufficient space. Skip pool buckets that cannot fit the result.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int MinimumFormatLength<T>(ReadOnlySpan<char> format)
+    {
+        if (typeof(T) == typeof(Guid))
+        {
+            if (format.IsEmpty)
+                return 36;
+
+            return format[0] switch
+            {
+                'n' or 'N' => 32,
+                'x' or 'X' => 68,
+                'p' or 'P' or 'b' or 'B' => 38,
+                _ => 36
+            };
+        }
+
+        if (typeof(T) == typeof(DateTimeOffset) || typeof(T) == typeof(DateTime))
+        {
+            if (format.Length != 1 || format[0] is not ('o' or 'O'))
+                return 0;
+
+            return typeof(T) == typeof(DateTimeOffset) ? 33 : 27;
+        }
+
+        if (typeof(T) != typeof(int) && typeof(T) != typeof(uint) && typeof(T) != typeof(long) && typeof(T) != typeof(ulong) &&
+            typeof(T) != typeof(short) && typeof(T) != typeof(ushort) && typeof(T) != typeof(byte) && typeof(T) != typeof(sbyte) &&
+            typeof(T) != typeof(Int128) && typeof(T) != typeof(UInt128))
+            return 0;
+
+        // Single-digit padding rarely skips a bucket. Nine precision digits fit in an int.
+        if (format.Length is < 3 or > 10 || format[0] is not ('D' or 'd' or 'X' or 'x' or 'B' or 'b'))
+            return 0;
+
+        return ReadPrecision(format[1..]);
+    }
+
+    private static int ReadPrecision(ReadOnlySpan<char> digits)
+    {
+        int precision = 0;
+        foreach (char c in digits)
+        {
+            if (!char.IsAsciiDigit(c))
+                return 0;
+
+            precision = precision * 10 + (c - '0');
+        }
+
+        return precision;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AppendFormattedSlow<T>(T value, scoped ReadOnlySpan<char> format, IFormatProvider? provider)
         where T : ISpanFormattable
@@ -330,6 +382,7 @@ public ref partial struct PooledStringBuilder
         // Keep the original storage alive for aliased formats. Copy the prefix only once, on success.
         int capacity = _chars.Length;
         long required = _buffer is null ? (long)capacity + 1 : (long)capacity * 2;
+        required = Math.Max(required, (long)_pos + MinimumFormatLength<T>(format));
         while (true)
         {
             if (capacity >= Array.MaxLength)
