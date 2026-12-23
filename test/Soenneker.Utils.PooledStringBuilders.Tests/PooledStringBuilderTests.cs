@@ -12,8 +12,15 @@ public sealed class PooledStringBuilderTests : HostedUnitTest
     }
 
     [Test]
-    public void Default()
+    [Arguments("", "\"\"")]
+    [Arguments("plain", "plain")]
+    [Arguments("a b\\", "\"a b\\\\\"")]
+    [Arguments("a\"b", "\"a\\\"b\"")]
+    public void Quote_one_argument(string value, string expected)
     {
+        var builder = new PooledStringBuilder(2);
+        builder.AppendQuotedArgument(value);
+        builder.ToStringAndDispose().Should().Be(expected);
     }
 
 

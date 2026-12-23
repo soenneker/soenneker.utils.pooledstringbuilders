@@ -504,4 +504,38 @@ public ref partial struct PooledStringBuilder
             buffer[required - 1] = '\n';
         return buffer;
     }
+
+    /// <summary>Appends one command-line argument, quoting whitespace and escaping embedded quotes and trailing backslashes.</summary>
+    public void AppendQuotedArgument(string value)
+    {
+        bool requiresQuotes = value.Length == 0;
+
+        for (var index = 0; index < value.Length && !requiresQuotes; index++)
+            requiresQuotes = char.IsWhiteSpace(value[index]) || value[index] == '"';
+
+        if (!requiresQuotes)
+        {
+            Append(value);
+            return;
+        }
+
+        Append('"');
+        ReadOnlySpan<char> remaining = value;
+        while (true)
+        {
+            int quote = remaining.IndexOf('"');
+            ReadOnlySpan<char> segment = quote < 0 ? remaining : remaining[..quote];
+            Append(segment);
+            // Double only backslashes immediately before a quote or the closing delimiter.
+            int trailing = segment.Length - segment.TrimEnd('\\').Length;
+            if (trailing != 0)
+                Append('\\', trailing);
+            if (quote < 0)
+                break;
+
+            Append("\\\"");
+            remaining = remaining[(quote + 1)..];
+        }
+        Append('"');
+    }
 }
